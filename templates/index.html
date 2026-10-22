@@ -449,6 +449,52 @@ button:disabled{
   padding: 10px;
 }
 
+.details-items {
+  margin-bottom: 12px;
+}
+
+.details-items-title {
+  margin: 0 0 8px;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.details-item {
+  border: 1px solid #dbeafe;
+  background: #ffffff;
+  border-radius: 10px;
+  padding: 10px;
+}
+
+.details-item + .details-item {
+  margin-top: 8px;
+}
+
+.details-item-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #1e3a8a;
+}
+
+.details-item-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px 10px;
+}
+
+.details-item-value {
+  min-width: 0;
+  font-size: 13px;
+  color: #334155;
+  overflow-wrap: anywhere;
+}
+
+.details-item-value b {
+  color: #64748b;
+  font-weight: 600;
+}
+
 .details-grid {
   display: grid;
   grid-template-columns: repeat(5, minmax(120px, 1fr));
@@ -801,6 +847,10 @@ button:disabled{
     padding: 6px 4px;
   }
 
+  .details-item-grid {
+    grid-template-columns: 1fr;
+  }
+
   .details-grid {
     grid-template-columns: 1fr;
   }
@@ -918,7 +968,7 @@ button:disabled{
   <img src="/static/logo.png" alt="Buuvei logo" class="hero-logo" onerror="this.style.display='none'">
 </div>
 <h2>Дуудлагын бүртгэл</h2>
-<div class="hint">Жишээ: <b>88112233</b> (8 оронтой)</div>
+<div class="hint">Жишээ: <b>88112233</b> (8 оронтой). Шивсэн мэдээлэл энэ төхөөрөмжийн браузерт автоматаар хадгалагдаж, бүртгэл амжилттай илгээгдэх хүртэл үлдэнэ.</div>
 
 <div class="field">
   <label>Утас</label>
@@ -1262,6 +1312,7 @@ function bindRemoveButton(group) {
     orderGroups.removeChild(group);
     refreshOrderGroupUI();
     updateTotalPayment();
+    saveRegistrationDraft();
   });
 }
 
@@ -1328,6 +1379,7 @@ if (addOrderBtn && orderGroups) {
     orderGroups.appendChild(clone);
     refreshOrderGroupUI();
     updateTotalPayment();
+    saveRegistrationDraft();
   });
 }
 
@@ -1905,6 +1957,7 @@ function applyTextImport() {
     errorBox.style.background = "#dcfce7";
     errorBox.style.color = "#166534";
   }
+  saveRegistrationDraft();
 }
 
 if (openTextImportBtn && textImportPanel) {
@@ -1916,6 +1969,153 @@ if (openTextImportBtn && textImportPanel) {
 if (applyTextImportBtn) {
   applyTextImportBtn.addEventListener("click", applyTextImport);
 }
+
+const registrationDraftKey = "buuvei-registration-draft-v1";
+let isRestoringRegistrationDraft = false;
+let registrationWasSubmitted = false;
+
+function getDraftControlKey(control) {
+  if (control.id) return `id:${control.id}`;
+  if (control.name) return `name:${control.name}`;
+  if (control.classList.contains("unit-price-input")) return "class:unit-price-input";
+  if (control.classList.contains("line-total-input")) return "class:line-total-input";
+  return null;
+}
+
+function getDraftControlState(control) {
+  const key = getDraftControlKey(control);
+  if (!key) return null;
+
+  const state = { key, value: control.value };
+  if (control.type === "checkbox" || control.type === "radio") {
+    state.checked = control.checked;
+  }
+  return state;
+}
+
+function showDraftStorageError(message, error) {
+  console.error(message, error);
+  if (errorBox) {
+    errorBox.textContent = message;
+    errorBox.style.display = "block";
+  }
+}
+
+function saveRegistrationDraft() {
+  if (isRestoringRegistrationDraft || registrationWasSubmitted) return;
+
+  const topLevelControls = Array.from(form.querySelectorAll("input, select, textarea"))
+    .filter(control => !control.closest(".order-group"))
+    .map(getDraftControlState)
+    .filter(Boolean);
+  const orderGroupStates = Array.from(orderGroups.querySelectorAll(".order-group"), group =>
+    Array.from(group.querySelectorAll("input, select, textarea"))
+      .map(getDraftControlState)
+      .filter(Boolean)
+  );
+
+  try {
+    localStorage.setItem(registrationDraftKey, JSON.stringify({
+      version: 1,
+      topLevelControls,
+      orderGroupStates
+    }));
+  } catch (error) {
+    showDraftStorageError("Түр хадгалалт амжилтгүй боллоо. Браузерын хадгалах тохиргоог шалгана уу.", error);
+  }
+}
+
+function restoreDraftControlStates(container, states) {
+  states.forEach(state => {
+    const control = Array.from(container.querySelectorAll("input, select, textarea"))
+      .find(item => getDraftControlKey(item) === state.key);
+    if (!control) return;
+
+    if (control.type === "checkbox" || control.type === "radio") {
+      control.checked = state.checked === true;
+    } else {
+      control.value = state.value;
+    }
+
+    if (control.tagName === "SELECT") {
+      control.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+  });
+}
+
+function restoreRegistrationDraft() {
+  let savedDraft;
+  try {
+    const rawDraft = localStorage.getItem(registrationDraftKey);
+    if (!rawDraft) return;
+    savedDraft = JSON.parse(rawDraft);
+  } catch (error) {
+    showDraftStorageError("Түр хадгалсан мэдээллийг уншиж чадсангүй.", error);
+    return;
+  }
+
+  if (
+    !savedDraft ||
+    savedDraft.version !== 1 ||
+    !Array.isArray(savedDraft.topLevelControls) ||
+    !Array.isArray(savedDraft.orderGroupStates) ||
+    savedDraft.orderGroupStates.length === 0 ||
+    !savedDraft.topLevelControls.every(isValidDraftControlState) ||
+    !savedDraft.orderGroupStates.every(states =>
+      Array.isArray(states) && states.every(isValidDraftControlState)
+    )
+  ) {
+    showDraftStorageError("Түр хадгалсан мэдээллийн формат буруу байна.", new Error("Invalid registration draft"));
+    return;
+  }
+
+  isRestoringRegistrationDraft = true;
+  try {
+    const categoryState = savedDraft.topLevelControls.find(state => state.key === "id:category");
+    if (categoryState) {
+      category.value = categoryState.value;
+      category.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+
+    if (category.value === "Захиалга") {
+      while (orderGroups.children.length < savedDraft.orderGroupStates.length) {
+        addOrderBtn.click();
+      }
+      while (orderGroups.children.length > savedDraft.orderGroupStates.length) {
+        orderGroups.removeChild(orderGroups.lastElementChild);
+      }
+    }
+
+    restoreDraftControlStates(form, savedDraft.topLevelControls);
+    if (category.value === "Захиалга") {
+      savedDraft.orderGroupStates.forEach((states, index) => {
+        const group = orderGroups.children[index];
+        if (group) restoreDraftControlStates(group, states);
+      });
+      orderGroups.querySelectorAll(".order-group").forEach(group => {
+        group.querySelectorAll("select[data-other]").forEach(select => updateOtherInput(select, true));
+        updatePatternColorState(group);
+        updateLineTotal(group);
+      });
+      updateTotalPayment();
+      updateDeliveryAddressState();
+    }
+  } finally {
+    isRestoringRegistrationDraft = false;
+  }
+}
+
+function isValidDraftControlState(state) {
+  return state &&
+    typeof state.key === "string" &&
+    typeof state.value === "string" &&
+    (state.checked === undefined || typeof state.checked === "boolean");
+}
+
+form.addEventListener("input", saveRegistrationDraft);
+form.addEventListener("change", saveRegistrationDraft);
+window.addEventListener("pagehide", saveRegistrationDraft);
+restoreRegistrationDraft();
 
 form.onsubmit=async e=>{
   e.preventDefault();
@@ -1940,6 +2140,12 @@ form.onsubmit=async e=>{
     if(res.ok){
       success.style.display="block";
       document.getElementById("formFields").style.display="none";
+      registrationWasSubmitted = true;
+      try {
+        localStorage.removeItem(registrationDraftKey);
+      } catch (error) {
+        showDraftStorageError("Бүртгэл амжилттай боловч түр хадгалсан мэдээллийг арилгаж чадсангүй.", error);
+      }
       form.reset();
     } else {
       let message = "Алдаа гарлаа";
@@ -1973,10 +2179,16 @@ form.onsubmit=async e=>{
 document.getElementById("backBtn").onclick=()=>{
   success.style.display="none";
   document.getElementById("formFields").style.display="block";
+  try {
+    localStorage.removeItem(registrationDraftKey);
+  } catch (error) {
+    showDraftStorageError("Түр хадгалсан мэдээллийг арилгаж чадсангүй.", error);
+  }
   form.reset();
   category.value="";
   orderFields.classList.add("hidden");
   updateDeliveryAddressState();
+  registrationWasSubmitted = false;
 };
 
 // Orders Modal handling
@@ -2635,9 +2847,26 @@ function renderGroupedOrders(groups) {
     detailsRow.dataset.total = totalText;
     detailsRow.dataset.advance = advanceText;
     detailsRow.dataset.balance = balanceText;
+    const detailItemsHtml = items.map((order, index) => `
+      <div class="details-item">
+        <h4 class="details-item-title">${items.length > 1 ? `Захиалга ${index + 1}` : "Захиалгын мэдээлэл"}</h4>
+        <div class="details-item-grid">
+          <div class="details-item-value"><b>Төрөл:</b> ${escapeHtml(order.type || "-")}</div>
+          <div class="details-item-value"><b>Хэмжээ:</b> ${escapeHtml(order.size || "-")}</div>
+          <div class="details-item-value"><b>Өнгө:</b> ${escapeHtml(order.color || "-")}</div>
+          <div class="details-item-value"><b>Хээ:</b> ${escapeHtml(order.pattern || "-")}</div>
+          <div class="details-item-value"><b>Хээний өнгө:</b> ${escapeHtml(order.patternColor || "-")}</div>
+          <div class="details-item-value"><b>Тоо ширхэг:</b> ${escapeHtml(order.quantity || "-")}</div>
+        </div>
+      </div>
+    `).join("");
     detailsRow.innerHTML = `
       <td colspan="7">
         <div class="details-panel">
+          <section class="details-items">
+            <h3 class="details-items-title">Захиалгын бараанууд</h3>
+            ${detailItemsHtml}
+          </section>
           <div class="details-grid">
             <div class="details-card"><span class="label">Нийт төлбөр</span><span class="value">${escapeHtml(totalText || "-")}</span></div>
             <div class="details-card"><span class="label">Урьдчилгаа</span><span class="value">${escapeHtml(advanceText || "-")}</span></div>
