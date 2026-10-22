@@ -767,8 +767,8 @@ button:disabled{
     padding: 6px;
   }
 
-  #ordersTable th:nth-child(1),
-  #ordersTable td:nth-child(1) {
+  #ordersTable th.col-index,
+  #ordersTable td.col-index {
     display: none;
   }
 
@@ -888,7 +888,7 @@ button:disabled{
     <table id="ordersTable" style="display:none;">
       <thead>
         <tr>
-          <th>№</th>
+          <th class="col-index">№</th>
           <th>Утас</th>
           <th>Барааны мэдээлэл</th>
           <th>Тоо ширхэг</th>
@@ -2808,7 +2808,7 @@ function renderGroupedOrders(groups) {
         row.dataset.total = totalText;
         row.dataset.advance = advanceText;
         row.dataset.balance = balanceText;
-        rowHtml += `<td rowspan="${items.length}">${orderIndex}</td>`;
+        rowHtml += `<td class="col-index" rowspan="${items.length}">${orderIndex}</td>`;
         rowHtml += `<td rowspan="${items.length}">${escapeHtml(order.phone || "")}</td>`;
       }
 
