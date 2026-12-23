@@ -202,33 +202,59 @@ def favicon():
 
 @app.get("/healthz")
 def healthz():
-    return {"ok": True, "sheet": bool(sheet)}
+    tpl_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates")
+    try:
+        files = sorted(os.listdir(tpl_dir))
+    except OSError:
+        files = []
+    index_path = os.path.join(tpl_dir, "index.html")
+    index_new = os.path.exists(index_path) and "apiFetch" in open(index_path, encoding="utf-8").read()
+    return {"ok": True, "sheet": bool(sheet), "password_set": bool(APP_PASSWORD),
+            "templates": files, "index_new": index_new}
+
+
+def render_login(request: Request, error: str = "", status_code: int = 200):
+    """Нэвтрэх хуудас. login.html байхгүй тохиолдолд ч ажиллахаар энгийн HTML буцаана."""
+    ctx = {"error": error, "configured": bool(APP_PASSWORD)}
+    try:
+        return templates.TemplateResponse(request, "login.html", ctx, status_code=status_code)
+    except Exception as e:  # noqa: BLE001
+        print(f"⚠️ login.html template error: {e}")
+        if not APP_PASSWORD:
+            inner = "<p>Нууц үг тохируулагдаагүй байна. Render дээр APP_PASSWORD нэмнэ үү.</p>"
+        else:
+            inner = (f'<p style="color:#b91c1c">{escape(error)}</p>' if error else "") + (
+                '<form method="post" action="/login"><input name="password" type="password" '
+                'placeholder="Нууц үг" required autofocus style="width:100%;height:48px;font-size:17px;padding:0 12px;'
+                'border:1px solid #ccc;border-radius:12px"><button style="margin-top:12px;width:100%;height:48px;'
+                'border:0;border-radius:12px;background:#e92e39;color:#fff;font-size:16px;font-weight:700">'
+                'Нэвтрэх</button></form>')
+        html = ('<!DOCTYPE html><html lang="mn"><head><meta charset="utf-8"><meta name="viewport" '
+                'content="width=device-width,initial-scale=1"><title>Нэвтрэх</title></head><body style="font-family:'
+                'Arial,sans-serif;background:#f6f1e9;display:grid;place-items:center;min-height:100vh;margin:0">'
+                '<main style="background:#fff;padding:24px;border-radius:18px;width:min(92vw,360px)">'
+                f'<h1 style="font-size:20px">Бүүвэй бүртгэл</h1>{inner}</main></body></html>')
+        return HTMLResponse(html, status_code=status_code)
 
 
 @app.get("/login", response_class=HTMLResponse)
 def login_page(request: Request):
     if is_authed(request):
         return RedirectResponse("/", status_code=303)
-    return templates.TemplateResponse(request, "login.html", {"error": "", "configured": bool(APP_PASSWORD)})
+    return render_login(request)
 
 
 @app.post("/login")
 def login(request: Request, password: str = Form("")):
     ip = client_ip(request)
     if not APP_PASSWORD:
-        return templates.TemplateResponse(request, "login.html", {"error": "", "configured": False}, status_code=503)
+        return render_login(request, status_code=503)
     if too_many_failures(ip):
-        return templates.TemplateResponse(
-            request, "login.html",
-            {"error": "Олон удаа буруу оруулсан тул 10 минут хүлээгээд дахин оролдоно уу.", "configured": True},
-            status_code=429,
-        )
+        return render_login(request, "Олон удаа буруу оруулсан тул 10 минут хүлээгээд дахин оролдоно уу.", 429)
     if not hmac.compare_digest(password.strip().encode(), APP_PASSWORD.encode()):
         _login_failures.setdefault(ip, []).append(time.time())
         time.sleep(0.6)
-        return templates.TemplateResponse(
-            request, "login.html", {"error": "Нууц үг буруу байна.", "configured": True}, status_code=401
-        )
+        return render_login(request, "Нууц үг буруу байна.", 401)
     _login_failures.pop(ip, None)
     response = RedirectResponse("/", status_code=303)
     response.set_cookie(
